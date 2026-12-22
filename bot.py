@@ -71,12 +71,21 @@ class Venue:
             "Authorization": f"Bearer {self.key}",
             "User-Agent": "northstar-quality-basket/1.0",
         })
-        try:
-            with urlopen(req, timeout=30) as resp:
-                return json.loads(resp.read().decode())
-        except HTTPError as exc:
-            body = exc.read().decode("utf-8", "replace")
-            raise RuntimeError(f"HTTP {exc.code} {path}: {body[:300]}") from exc
+        last = None
+        for attempt in range(6):
+            try:
+                with urlopen(req, timeout=30) as resp:
+                    return json.loads(resp.read().decode())
+            except HTTPError as exc:
+                body = exc.read().decode("utf-8", "replace")
+                if exc.code < 500 and exc.code != 429:
+                    raise RuntimeError(
+                        f"HTTP {exc.code} {path}: {body[:300]}") from exc
+                last = RuntimeError(f"HTTP {exc.code} {path}: {body[:200]}")
+            except Exception as exc:  # connection reset etc.: retry
+                last = exc
+            time.sleep(min(60, 5 * (attempt + 1)))
+        raise RuntimeError(f"{method} {path} failed after retries: {last}")
 
 
 def session_open(now):
